@@ -203,11 +203,11 @@ async function getCertificateInfo(hostname: string): Promise<{
     }
 
     const req = https.request(options, (res) => {
-      const cert = res.socket.getPeerCertificate()
+      const cert = (res.socket as import('tls').TLSSocket).getPeerCertificate()
       resolve({
-        issuer: cert.issuer?.O || 'Unknown',
+        issuer: String(cert.issuer?.O || 'Unknown'),
         validTo: cert.valid_to || 'Unknown',
-        subject: cert.subject?.CN || 'Unknown'
+        subject: String(cert.subject?.CN || 'Unknown')
       })
     })
 
