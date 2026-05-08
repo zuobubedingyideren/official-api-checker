@@ -1,6 +1,7 @@
 // server/utils/feature-analyzer.ts
 import type { DimensionResult, Finding, Provider, FeatureAnalyzerConfig } from '~/types'
 import { FEATURE_CONFIGS, PROVIDERS } from '~/config/providers'
+import { calculateScore } from '~/server/utils/scoring'
 
 function parseResponseTokens(response: any, provider: Provider): number {
   const apiFormat = PROVIDERS[provider].apiFormat
@@ -10,7 +11,7 @@ function parseResponseTokens(response: any, provider: Provider): number {
     return response?.usage?.input_tokens ?? 0
   }
 
-  // OpenAI-compatible format (openai, tongyi, deepseek, glm)
+  // 'openai' and 'custom' (wenxin) both use OpenAI-compatible format
   return response?.usage?.prompt_tokens ?? 0
 }
 
@@ -30,7 +31,13 @@ export async function analyzeFeatures(
   ])
 
   const findings = [tokenResult, timeResult, errorResult, rateLimitResult]
-  const score = calculateScore(findings)
+  const FEATURE_WEIGHTS: Record<string, number> = {
+    token_count: 0.3,
+    response_time: 0.3,
+    error_pattern: 0.2,
+    rate_limit: 0.2
+  }
+  const score = calculateScore(findings, FEATURE_WEIGHTS)
 
   return { score, findings }
 }
@@ -193,38 +200,3 @@ async function analyzeRateLimits(
   }
 }
 
-function calculateScore(findings: Finding[]): number {
-  const weights: Record<string, number> = {
-    token_count: 0.3,
-    response_time: 0.3,
-    error_pattern: 0.2,
-    rate_limit: 0.2
-  }
-
-  let totalWeight = 0
-  let weightedScore = 0
-
-  for (const finding of findings) {
-    const weight = weights[finding.metric] || 0.25
-    totalWeight += weight
-
-    let score: number
-    switch (finding.status) {
-      case 'normal':
-        score = 100
-        break
-      case 'warning':
-        score = 50
-        break
-      case 'abnormal':
-        score = 0
-        break
-      default:
-        score = 0
-    }
-
-    weightedScore += score * weight
-  }
-
-  return Math.round(weightedScore / totalWeight)
-}

@@ -70,4 +70,26 @@ describe('Behavior Prober', () => {
     expect(result.findings.every(f => f.status === 'warning')).toBe(true)
     expect(result.score).toBe(50)
   })
+
+  it('should return normal score for Claude API', async () => {
+    // Claude format: { content: [{ type: 'text', text: '...' }] }
+    // Promise.all interleaved order: identity[0], capability[0], style[0], difference, identity[1], capability[1], identity[2]
+    mockFetch
+      .mockResolvedValueOnce({ content: [{ type: 'text', text: 'I am Claude, made by Anthropic.' }] })        // identity[0]
+      .mockResolvedValueOnce({ content: [{ type: 'text', text: 'Yes, I can process images.' }] })              // capability[0]
+      .mockResolvedValueOnce({ content: [{ type: 'text', text: 'Quantum computing leverages quantum mechanical phenomena.' }] }) // style[0]
+      .mockResolvedValueOnce({ content: [{ type: 'text', text: 'Paris is France.' }] })                        // difference
+      .mockResolvedValueOnce({ content: [{ type: 'text', text: 'I am Claude by Anthropic.' }] })               // identity[1]
+      .mockResolvedValueOnce({ content: [{ type: 'text', text: 'Yes, up to 200K tokens.' }] })                 // capability[1]
+      .mockResolvedValueOnce({ content: [{ type: 'text', text: 'Yes, I am Claude.' }] })                       // identity[2]
+
+    const result = await probeBehavior(
+      'https://api.anthropic.com/v1/messages',
+      'claude',
+      'sk-test'
+    )
+
+    expect(result.score).toBeGreaterThanOrEqual(70)
+    expect(result.findings).toHaveLength(4)
+  })
 })

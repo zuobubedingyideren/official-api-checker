@@ -1,6 +1,7 @@
 // server/utils/behavior-prober.ts
 import type { DimensionResult, Finding, Provider, BehaviorProberConfig } from '~/types'
 import { BEHAVIOR_CONFIGS, PROVIDERS } from '~/config/providers'
+import { calculateScore } from '~/server/utils/scoring'
 
 // 提供商身份关键词
 const PROVIDER_KEYWORDS: Record<Provider, string[]> = {
@@ -28,7 +29,13 @@ export async function probeBehavior(
   ])
 
   const findings = [identityResult, capabilityResult, styleResult, differenceResult]
-  const score = calculateScore(findings)
+  const BEHAVIOR_WEIGHTS: Record<string, number> = {
+    identity_probe: 0.35,
+    capability_test: 0.25,
+    style_fingerprint: 0.2,
+    instruction_following: 0.2
+  }
+  const score = calculateScore(findings, BEHAVIOR_WEIGHTS)
 
   return { score, findings }
 }
@@ -37,11 +44,10 @@ function parseResponseContent(response: any, provider: Provider): string {
   const apiFormat = PROVIDERS[provider].apiFormat
 
   if (apiFormat === 'anthropic') {
-    // Claude format: { content: [{ type: "text", text: "..." }] }
     return response?.content?.[0]?.text ?? ''
   }
 
-  // OpenAI-compatible format
+  // 'openai' and 'custom' (wenxin) both use OpenAI-compatible format
   return response?.choices?.[0]?.message?.content ?? ''
 }
 
@@ -240,31 +246,3 @@ async function probeKnownDifferences(
   }
 }
 
-function calculateScore(findings: Finding[]): number {
-  const weights: Record<string, number> = {
-    identity_probe: 0.35,
-    capability_test: 0.25,
-    style_fingerprint: 0.2,
-    instruction_following: 0.2
-  }
-
-  let totalWeight = 0
-  let weightedScore = 0
-
-  for (const finding of findings) {
-    const weight = weights[finding.metric] || 0.25
-    totalWeight += weight
-
-    let score: number
-    switch (finding.status) {
-      case 'normal': score = 100; break
-      case 'warning': score = 50; break
-      case 'abnormal': score = 0; break
-      default: score = 0
-    }
-
-    weightedScore += score * weight
-  }
-
-  return Math.round(weightedScore / totalWeight)
-}
