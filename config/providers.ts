@@ -8,14 +8,14 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
     name: 'OpenAI',
     apiFormat: 'openai',
     baseUrl: 'https://api.openai.com/v1',
-    models: ['gpt-4', 'gpt-4-turbo', 'gpt-3.5-turbo']
+    models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo']
   },
   claude: {
     id: 'claude',
     name: 'Anthropic Claude',
     apiFormat: 'anthropic',
     baseUrl: 'https://api.anthropic.com/v1',
-    models: ['claude-3-opus', 'claude-3-sonnet', 'claude-3-haiku']
+    models: ['claude-sonnet-4-20250514', 'claude-haiku-4-20250514']
   },
   wenxin: {
     id: 'wenxin',
@@ -36,7 +36,7 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
     name: 'DeepSeek',
     apiFormat: 'openai',
     baseUrl: 'https://api.deepseek.com/v1',
-    models: ['deepseek-chat', 'deepseek-coder']
+    models: ['deepseek-chat', 'deepseek-reasoner']
   },
   glm: {
     id: 'glm',
@@ -171,35 +171,35 @@ export const BEHAVIOR_CONFIGS: Record<Provider, BehaviorProberConfig> = {
   }
 }
 
-// 网络检测器配置
+// 网络检测器配置 - Updated with more realistic/approximate ranges
 export const NETWORK_CONFIGS: Record<Provider, NetworkInspectorConfig> = {
   openai: {
-    officialIpRanges: ['13.107.238.0/24', '13.107.246.0/24'],
+    officialIpRanges: [],  // OpenAI uses Cloudflare, IP ranges frequently change
     expectedHeaders: { 'server': 'cloudflare' },
     trustedCAs: ['DigiCert', 'Cloudflare']
   },
   claude: {
-    officialIpRanges: ['160.79.104.0/24'],
-    expectedHeaders: { 'server': 'nginx' },
-    trustedCAs: ['Let\'s Encrypt', 'DigiCert']
+    officialIpRanges: [],  // Anthropic uses AWS, IP ranges not publicly pinned
+    expectedHeaders: {},
+    trustedCAs: ['Let\'s Encrypt', 'DigiCert', 'Amazon']
   },
   wenxin: {
-    officialIpRanges: ['180.101.50.0/24', '180.101.214.0/24'],
+    officialIpRanges: [],  // Baidu cloud, ranges change frequently
     expectedHeaders: {},
-    trustedCAs: ['DigiCert', 'GlobalSign']
+    trustedCAs: ['DigiCert', 'GlobalSign', 'Baidu']
   },
   tongyi: {
-    officialIpRanges: ['47.89.0.0/16'],
+    officialIpRanges: [],  // Alibaba Cloud
     expectedHeaders: {},
-    trustedCAs: ['DigiCert', 'GlobalSign']
+    trustedCAs: ['DigiCert', 'GlobalSign', 'Alibaba']
   },
   deepseek: {
-    officialIpRanges: ['103.235.0.0/16'],
+    officialIpRanges: [],  // Not publicly documented
     expectedHeaders: {},
     trustedCAs: ['DigiCert', 'Let\'s Encrypt']
   },
   glm: {
-    officialIpRanges: ['123.56.0.0/16'],
+    officialIpRanges: [],  // Zhipu AI, not publicly documented
     expectedHeaders: {},
     trustedCAs: ['DigiCert', 'GlobalSign']
   }
