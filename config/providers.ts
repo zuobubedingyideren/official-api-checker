@@ -50,36 +50,42 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
 // 特征分析器配置
 export const FEATURE_CONFIGS: Record<Provider, FeatureAnalyzerConfig> = {
   openai: {
+    probeModel: 'gpt-4o-mini',
     tokenSamplePrompt: 'Count the tokens in this sentence: Hello world',
     expectedTokenRange: { min: 4, max: 8 },
     responseTimeThreshold: 2000,
     rateLimitHeaders: ['x-ratelimit-limit-requests', 'x-ratelimit-remaining-requests']
   },
   claude: {
+    probeModel: 'claude-haiku-4-20250514',
     tokenSamplePrompt: 'How many tokens are in: Hello world',
     expectedTokenRange: { min: 3, max: 7 },
     responseTimeThreshold: 3000,
     rateLimitHeaders: ['anthropic-ratelimit-requests-limit', 'anthropic-ratelimit-requests-remaining']
   },
   wenxin: {
+    probeModel: 'ernie-bot',
     tokenSamplePrompt: '计算这句话的token数：你好世界',
     expectedTokenRange: { min: 2, max: 6 },
     responseTimeThreshold: 2500,
     rateLimitHeaders: []
   },
   tongyi: {
+    probeModel: 'qwen-turbo',
     tokenSamplePrompt: '计算token：你好世界',
     expectedTokenRange: { min: 2, max: 6 },
     responseTimeThreshold: 2000,
     rateLimitHeaders: ['x-ratelimit-limit-requests']
   },
   deepseek: {
+    probeModel: 'deepseek-chat',
     tokenSamplePrompt: 'Count tokens: Hello world',
     expectedTokenRange: { min: 4, max: 8 },
     responseTimeThreshold: 2000,
     rateLimitHeaders: ['x-ratelimit-limit-requests']
   },
   glm: {
+    probeModel: 'glm-4-flash',
     tokenSamplePrompt: '计算token：你好世界',
     expectedTokenRange: { min: 2, max: 6 },
     responseTimeThreshold: 2500,

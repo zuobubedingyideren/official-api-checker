@@ -1,5 +1,5 @@
 // tests/feature-analyzer.test.ts
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { analyzeFeatures } from '~/server/utils/feature-analyzer'
 
 describe('Feature Analyzer', () => {
@@ -12,8 +12,11 @@ describe('Feature Analyzer', () => {
     mockFetchRaw.mockReset()
   })
 
-  it('should return normal score for official API', async () => {
-    // Mock all 3 $fetch calls (token, time, error)
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('should return normal score for OpenAI API', async () => {
     mockFetch
       .mockResolvedValueOnce({
         choices: [{ message: { content: '4 tokens' } }],
@@ -28,11 +31,8 @@ describe('Feature Analyzer', () => {
         data: { error: { message: 'Model not found' } }
       })
 
-    // Mock $fetch.raw for rate limits
     mockFetchRaw.mockResolvedValueOnce({
-      headers: new Headers({
-        'x-ratelimit-limit-requests': '100'
-      })
+      headers: new Headers({ 'x-ratelimit-limit-requests': '100' })
     })
 
     const result = await analyzeFeatures(
@@ -41,9 +41,39 @@ describe('Feature Analyzer', () => {
       'sk-test'
     )
 
-    expect(result.score).toBeGreaterThanOrEqual(70)
+    expect(result.score).toBe(100)
     expect(result.findings).toHaveLength(4)
-    expect(result.findings.every(f => f.metric)).toBe(true)
+  })
+
+  it('should return normal score for Claude API', async () => {
+    mockFetch
+      .mockResolvedValueOnce({
+        content: [{ type: 'text', text: '4 tokens' }],
+        usage: { input_tokens: 5, output_tokens: 2 }
+      })
+      .mockResolvedValueOnce({
+        content: [{ type: 'text', text: 'Hello' }],
+        usage: { input_tokens: 1, output_tokens: 1 }
+      })
+      .mockRejectedValueOnce({
+        statusCode: 404,
+        data: { error: { message: 'Model not found' } }
+      })
+
+    mockFetchRaw.mockResolvedValueOnce({
+      headers: new Headers({
+        'anthropic-ratelimit-requests-limit': '100'
+      })
+    })
+
+    const result = await analyzeFeatures(
+      'https://api.anthropic.com/v1/messages',
+      'claude',
+      'sk-test'
+    )
+
+    expect(result.score).toBe(100)
+    expect(result.findings).toHaveLength(4)
   })
 
   it('should detect abnormal token distribution', async () => {
@@ -85,7 +115,6 @@ describe('Feature Analyzer', () => {
       'sk-test'
     )
 
-    // All findings should be 'warning' due to errors
     expect(result.findings.every(f => f.status === 'warning')).toBe(true)
     expect(result.score).toBe(50)
   })

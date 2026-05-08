@@ -1,10 +1,17 @@
 // server/utils/feature-analyzer.ts
-import type { DimensionResult, Finding, Provider } from '~/types'
-import { FEATURE_CONFIGS } from '~/config/providers'
+import type { DimensionResult, Finding, Provider, FeatureAnalyzerConfig } from '~/types'
+import { FEATURE_CONFIGS, PROVIDERS } from '~/config/providers'
 
-interface TokenResponse {
-  choices: Array<{ message: { content: string } }>
-  usage?: { prompt_tokens: number; completion_tokens: number }
+function parseResponseTokens(response: any, provider: Provider): number {
+  const apiFormat = PROVIDERS[provider].apiFormat
+
+  if (apiFormat === 'anthropic') {
+    // Claude format: { usage: { input_tokens: N } }
+    return response?.usage?.input_tokens ?? 0
+  }
+
+  // OpenAI-compatible format (openai, tongyi, deepseek, glm)
+  return response?.usage?.prompt_tokens ?? 0
 }
 
 export async function analyzeFeatures(
@@ -12,26 +19,17 @@ export async function analyzeFeatures(
   provider: Provider,
   apiKey: string
 ): Promise<DimensionResult> {
-  const findings: Finding[] = []
   const config = FEATURE_CONFIGS[provider]
 
-  // 1. Token 分布分析
-  const tokenResult = await analyzeTokenDistribution(endpoint, apiKey, config)
-  findings.push(tokenResult)
+  // Run all 4 analyses in parallel
+  const [tokenResult, timeResult, errorResult, rateLimitResult] = await Promise.all([
+    analyzeTokenDistribution(endpoint, apiKey, config, provider),
+    analyzeResponseTime(endpoint, apiKey, config, provider),
+    analyzeErrorPatterns(endpoint, apiKey, provider),
+    analyzeRateLimits(endpoint, apiKey, config),
+  ])
 
-  // 2. 响应时间分析
-  const timeResult = await analyzeResponseTime(endpoint, apiKey, config)
-  findings.push(timeResult)
-
-  // 3. 错误模式分析
-  const errorResult = await analyzeErrorPatterns(endpoint, apiKey)
-  findings.push(errorResult)
-
-  // 4. Rate Limit 分析
-  const rateLimitResult = await analyzeRateLimits(endpoint, apiKey, config)
-  findings.push(rateLimitResult)
-
-  // 计算综合分数
+  const findings = [tokenResult, timeResult, errorResult, rateLimitResult]
   const score = calculateScore(findings)
 
   return { score, findings }
@@ -40,23 +38,24 @@ export async function analyzeFeatures(
 async function analyzeTokenDistribution(
   endpoint: string,
   apiKey: string,
-  config: typeof FEATURE_CONFIGS[Provider]
+  config: FeatureAnalyzerConfig,
+  provider: Provider
 ): Promise<Finding> {
   try {
-    const response = await $fetch<TokenResponse>(endpoint, {
+    const response = await $fetch<any>(endpoint, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json'
       },
       body: {
-        model: 'gpt-3.5-turbo',
+        model: config.probeModel,
         messages: [{ role: 'user', content: config.tokenSamplePrompt }],
         max_tokens: 10
       }
     })
 
-    const tokenCount = response.usage?.prompt_tokens ?? 0
+    const tokenCount = parseResponseTokens(response, provider)
     const isNormal = tokenCount >= config.expectedTokenRange.min &&
                      tokenCount <= config.expectedTokenRange.max
 
@@ -78,18 +77,19 @@ async function analyzeTokenDistribution(
 async function analyzeResponseTime(
   endpoint: string,
   apiKey: string,
-  config: typeof FEATURE_CONFIGS[Provider]
+  config: FeatureAnalyzerConfig,
+  provider: Provider
 ): Promise<Finding> {
   try {
     const startTime = Date.now()
-    await $fetch<TokenResponse>(endpoint, {
+    await $fetch<any>(endpoint, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json'
       },
       body: {
-        model: 'gpt-3.5-turbo',
+        model: config.probeModel,
         messages: [{ role: 'user', content: 'Hello' }],
         max_tokens: 5
       }
@@ -115,10 +115,10 @@ async function analyzeResponseTime(
 
 async function analyzeErrorPatterns(
   endpoint: string,
-  apiKey: string
+  apiKey: string,
+  provider: Provider
 ): Promise<Finding> {
   try {
-    // 发送无效请求测试错误格式
     await $fetch(endpoint, {
       method: 'POST',
       headers: {
@@ -136,17 +136,17 @@ async function analyzeErrorPatterns(
       status: 'normal',
       detail: 'API responded without error to invalid request'
     }
-  } catch (error: any) {
-    const statusCode = error?.statusCode || error?.status
-    const errorMessage = error?.data?.error?.message || error?.message || ''
+  } catch (error: unknown) {
+    const err = error as any
+    const statusCode = err?.statusCode || err?.status
+    const errorMessage = err?.data?.error?.message || err?.message || ''
 
-    // 检查错误格式是否符合官方规范
     const isStandardFormat = typeof statusCode === 'number' && errorMessage.length > 0
 
     return {
       metric: 'error_pattern',
       status: isStandardFormat ? 'normal' : 'warning',
-      detail: `Status: ${statusCode}, Message: ${errorMessage.substring(0, 100)}`,
+      detail: `Status: ${statusCode}, Message: ${String(errorMessage).substring(0, 100)}`,
       raw: { statusCode, errorMessage }
     }
   }
@@ -155,7 +155,7 @@ async function analyzeErrorPatterns(
 async function analyzeRateLimits(
   endpoint: string,
   apiKey: string,
-  config: typeof FEATURE_CONFIGS[Provider]
+  config: FeatureAnalyzerConfig
 ): Promise<Finding> {
   try {
     const response = await $fetch.raw(endpoint, {
@@ -165,7 +165,7 @@ async function analyzeRateLimits(
         'Content-Type': 'application/json'
       },
       body: {
-        model: 'gpt-3.5-turbo',
+        model: config.probeModel,
         messages: [{ role: 'user', content: 'test' }],
         max_tokens: 5
       }
@@ -219,6 +219,8 @@ function calculateScore(findings: Finding[]): number {
       case 'abnormal':
         score = 0
         break
+      default:
+        score = 0
     }
 
     weightedScore += score * weight

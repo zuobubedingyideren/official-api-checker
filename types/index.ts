@@ -62,6 +62,7 @@ export interface ProviderInfo {
 
 // 特征分析器配置
 export interface FeatureAnalyzerConfig {
+  probeModel: string
   tokenSamplePrompt: string
   expectedTokenRange: { min: number; max: number }
   responseTimeThreshold: number
