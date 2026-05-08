@@ -3,7 +3,37 @@ import { analyzeFeatures } from '~/server/utils/feature-analyzer'
 import { probeBehavior } from '~/server/utils/behavior-prober'
 import { inspectNetwork } from '~/server/utils/network-inspector'
 import { aggregateResults } from '~/server/utils/result-aggregator'
-import type { CheckRequest, CheckResponse } from '~/types'
+import type { CheckRequest, CheckResponse, Provider } from '~/types'
+
+const VALID_PROVIDERS: Provider[] = ['openai', 'claude', 'wenxin', 'tongyi', 'deepseek', 'glm']
+
+function isPrivateOrReservedIP(hostname: string): boolean {
+  // Block localhost, private IPs, and cloud metadata
+  const blocked = [
+    'localhost',
+    '127.0.0.1',
+    '0.0.0.0',
+    '169.254.169.254', // AWS/GCP/Azure metadata
+    '::1',
+    'fe80::1',
+  ]
+
+  if (blocked.includes(hostname)) return true
+
+  // Check private IP ranges
+  const ip = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
+  if (ip) {
+    const [, a, b] = ip.map(Number)
+    // 10.0.0.0/8
+    if (a === 10) return true
+    // 172.16.0.0/12
+    if (a === 172 && b >= 16 && b <= 31) return true
+    // 192.168.0.0/16
+    if (a === 192 && b === 168) return true
+  }
+
+  return false
+}
 
 export default defineEventHandler(async (event): Promise<CheckResponse> => {
   const body = await readBody<CheckRequest>(event)
@@ -16,13 +46,30 @@ export default defineEventHandler(async (event): Promise<CheckResponse> => {
     })
   }
 
+  // 验证 provider 值
+  if (!VALID_PROVIDERS.includes(body.provider)) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: `Invalid provider. Must be one of: ${VALID_PROVIDERS.join(', ')}`
+    })
+  }
+
   // 验证 endpoint 格式
+  let url: URL
   try {
-    new URL(body.endpoint)
+    url = new URL(body.endpoint)
   } catch {
     throw createError({
       statusCode: 400,
       statusMessage: 'Invalid endpoint URL'
+    })
+  }
+
+  // SSRF protection: block private/reserved IPs
+  if (isPrivateOrReservedIP(url.hostname)) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Endpoint hostname is not allowed'
     })
   }
 

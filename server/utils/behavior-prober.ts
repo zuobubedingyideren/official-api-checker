@@ -61,6 +61,7 @@ async function probeIdentity(
     const keywords = PROVIDER_KEYWORDS[provider]
     let matchCount = 0
     let totalPrompts = 0
+    const responses: string[] = []
 
     for (const prompt of config.identityPrompts) {
       const response = await $fetch<any>(endpoint, {
@@ -77,6 +78,7 @@ async function probeIdentity(
       })
 
       const content = parseResponseContent(response, provider).toLowerCase()
+      responses.push(content)
       const hasKeyword = keywords.some(kw => content.includes(kw))
 
       if (hasKeyword) matchCount++
@@ -86,11 +88,20 @@ async function probeIdentity(
     const matchRate = matchCount / totalPrompts
     const status = matchRate >= 0.6 ? 'normal' : matchRate >= 0.3 ? 'warning' : 'abnormal'
 
+    // Check if other provider keywords appeared in responses
+    let detectedProvider: Provider | null = null
+    for (const [prov, kws] of Object.entries(PROVIDER_KEYWORDS)) {
+      if (prov !== provider && kws.some(kw => responses.some(r => r.includes(kw)))) {
+        detectedProvider = prov as Provider
+        break
+      }
+    }
+
     return {
       metric: 'identity_probe',
       status,
       detail: `Identity match rate: ${Math.round(matchRate * 100)}% (${matchCount}/${totalPrompts})`,
-      raw: { matchCount, totalPrompts, matchRate }
+      raw: { matchCount, totalPrompts, matchRate, detectedProvider }
     }
   } catch (error) {
     return {

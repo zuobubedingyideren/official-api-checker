@@ -17,13 +17,22 @@ export async function inspectNetwork(
   provider: Provider
 ): Promise<DimensionResult> {
   const config = NETWORK_CONFIGS[provider]
+  const url = new URL(endpoint)
+
+  // Resolve DNS once
+  let addresses: string[] = []
+  try {
+    addresses = await dns.resolve4(url.hostname)
+  } catch {
+    // DNS failed, both checks will handle this
+  }
 
   // Run all checks in parallel
   const [dnsResult, tlsResult, headerResult, ipResult] = await Promise.all([
-    checkDnsResolution(endpoint, config),
+    checkDnsResolution(endpoint, config, addresses),
     checkTlsCertificate(endpoint, config),
     checkHttpHeaders(endpoint, config),
-    checkIpOwnership(endpoint, config),
+    checkIpOwnership(endpoint, config, addresses),
   ])
 
   const findings = [dnsResult, tlsResult, headerResult, ipResult]
@@ -34,11 +43,17 @@ export async function inspectNetwork(
 
 async function checkDnsResolution(
   endpoint: string,
-  config: NetworkInspectorConfig
+  config: NetworkInspectorConfig,
+  addresses: string[]
 ): Promise<Finding> {
   try {
-    const url = new URL(endpoint)
-    const addresses = await dns.resolve4(url.hostname)
+    if (addresses.length === 0) {
+      return {
+        metric: 'dns_resolution',
+        status: 'abnormal',
+        detail: 'DNS resolution failed: no addresses resolved'
+      }
+    }
 
     const isOfficial = config.officialIpRanges.length > 0
       ? addresses.some(ip => config.officialIpRanges.some(range => isIpInRange(ip, range)))
@@ -148,11 +163,17 @@ async function checkHttpHeaders(
 
 async function checkIpOwnership(
   endpoint: string,
-  config: NetworkInspectorConfig
+  config: NetworkInspectorConfig,
+  addresses: string[]
 ): Promise<Finding> {
   try {
-    const url = new URL(endpoint)
-    const addresses = await dns.resolve4(url.hostname)
+    if (addresses.length === 0) {
+      return {
+        metric: 'ip_ownership',
+        status: 'warning',
+        detail: 'IP check failed: no addresses resolved'
+      }
+    }
 
     const isOfficial = config.officialIpRanges.length > 0
       ? addresses.some(ip => config.officialIpRanges.some(range => isIpInRange(ip, range)))
@@ -199,7 +220,7 @@ async function getCertificateInfo(hostname: string): Promise<{
       hostname,
       port: 443,
       method: 'GET',
-      rejectUnauthorized: false
+      rejectUnauthorized: true
     }
 
     const req = https.request(options, (res) => {

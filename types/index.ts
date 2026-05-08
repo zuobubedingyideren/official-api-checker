@@ -45,6 +45,7 @@ export interface CheckRequest {
   endpoint: string
   provider: Provider
   api_key: string
+  // TODO: Implement timeout propagation to network calls, or remove if unused
   options?: {
     detailed?: boolean
     timeout?: number
